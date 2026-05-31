@@ -1,0 +1,1561 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+    "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3/lib/three-vrm.module.js"
+  }
+}
+</script>
+<style>
+/* ═══════════════════════════════════════ */
+* { margin:0; padding:0; box-sizing:border-box; }
+html, body {
+    width:100%; height:100%; overflow:hidden;
+    background:transparent !important;
+    user-select:none; -webkit-user-select:none;
+    font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+}
+
+/* ═══ 主容器 - 拖拽区域 ═══ */
+#pet-container {
+    width:340px; height:470px; position:relative;
+    display:flex; flex-direction:column; align-items:center;
+    -webkit-app-region: drag;
+}
+
+/* ═══ 角色场景 ═══ */
+.character-scene {
+    width:260px; height:360px; position:relative;
+    margin:10px auto 0 auto;
+    cursor:pointer;
+    -webkit-app-region: no-drag;
+}
+#character-canvas {
+    display:block; position:absolute; top:0; left:0;
+    width:260px; height:360px;
+}
+
+
+/* ═══ 对话气泡 ═══ */
+#chat-bubble {
+    position:absolute; bottom:40px; left:50%; transform:translateX(-50%);
+    width:220px; background:white; border-radius:16px;
+    box-shadow:0 4px 24px rgba(0,0,0,0.12);
+    padding:12px; z-index:20;
+    display:none; flex-direction:column; gap:8px;
+    -webkit-app-region: no-drag;
+    animation: bubble-in 0.25s ease;
+}
+#chat-bubble.show { display:flex; }
+@keyframes bubble-in {
+    from { opacity:0; transform:translateX(-50%) translateY(8px) scale(0.9); }
+    to { opacity:1; transform:translateX(-50%) translateY(0) scale(1); }
+}
+#chat-reply-text {
+    font-size:13px; color:#333; line-height:1.5; max-height:80px; overflow-y:auto;
+    word-break:break-word;
+}
+#chat-reply-text .emoji-tag { font-size:16px; margin-right:4px; }
+.bubble-input-row {
+    display:flex; gap:6px; align-items:center;
+}
+.bubble-input-row input {
+    flex:1; border:1px solid #e0e0e0; border-radius:14px; padding:6px 10px;
+    font-size:12px; outline:none;
+}
+.bubble-input-row input:focus { border-color:var(--theme-color,#f5a986); }
+.bubble-btn {
+    width:28px; height:28px; border-radius:50%; border:none;
+    cursor:pointer; font-size:14px; display:flex; align-items:center; justify-content:center;
+    transition:all 0.15s;
+}
+.bubble-mic { background:#f5f5f5; color:#666; }
+.bubble-mic:hover { background:#e0e0e0; }
+.bubble-mic.listening { background:#ff5252; color:#fff; animation:pulse 0.8s infinite; }
+.bubble-send { background:var(--theme-color,#f5a986); color:#fff; font-size:16px; }
+.bubble-close {
+    position:absolute; top:4px; right:8px; background:none; border:none;
+    cursor:pointer; color:#ccc; font-size:14px; line-height:1;
+}
+
+/* ═══ 模式迷你菜单 ═══ */
+#mode-mini {
+    display:flex; gap:4px; justify-content:center; margin-top:4px;
+    -webkit-app-region: no-drag;
+}
+.mode-dot {
+    width:10px; height:10px; border-radius:50%; cursor:pointer;
+    opacity:0.4; transition:all 0.2s; border:2px solid #ccc;
+}
+.mode-dot.active { opacity:1; border-color:var(--theme-color,#f5a986); transform:scale(1.2); }
+.mode-dot:hover { opacity:0.7; }
+
+/* ═══ 音乐播放器 ═══ */
+#music-bar {
+    display:none; position:fixed; bottom:8px; left:50%; transform:translateX(-50%);
+    width:240px; background:#fff; border-radius:14px; padding:8px 12px;
+    box-shadow:0 2px 12px rgba(0,0,0,0.12); z-index:100;
+    -webkit-app-region: no-drag; align-items:center; gap:8px;
+}
+#music-bar.show { display:flex; }
+#music-bar .music-info { flex:1; overflow:hidden; }
+#music-bar .music-title {
+    font-size:11px; color:#333; font-weight:600;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+#music-bar .music-status { font-size:9px; color:#999; }
+#music-bar .music-btn {
+    width:26px; height:26px; border-radius:50%; border:none;
+    cursor:pointer; font-size:12px; display:flex; align-items:center; justify-content:center;
+    flex-shrink:0;
+}
+#music-bar .music-btn.stop { background:#ff5252; color:#fff; }
+#music-bar .music-btn.pause { background:#f0f0f0; color:#555; }
+#music-bar .music-progress {
+    position:absolute; bottom:0; left:0; height:3px;
+    background:var(--theme-color,#f5a986); border-radius:0 0 14px 14px;
+    transition:width 0.5s linear;
+}
+
+/* ═══ 纯模型模式：隐藏所有 UI 叠加层 ═══ */
+#chat-bubble,
+#emotion-label,
+#risk-badge,
+#stt-hint,
+#music-bar,
+#voice-mode-toggle,
+#mode-mini { display:none !important; }
+
+/* ═══ 语音模式光环 ═══ */
+.voice-active .aura-glow { display:block; }
+.voice-listening .aura-glow {
+    animation: voice-pulse 2s ease-in-out infinite;
+    background:radial-gradient(ellipse, rgba(76,175,80,0.15) 0%, transparent 70%);
+}
+.voice-wake .aura-glow {
+    animation: voice-wake 0.6s ease-in-out infinite;
+    background:radial-gradient(ellipse, rgba(76,200,80,0.3) 0%, transparent 70%);
+}
+.voice-processing .aura-glow {
+    animation: voice-spin 1.5s linear infinite;
+    background:radial-gradient(ellipse, rgba(250,188,177,0.2) 0%, transparent 70%);
+}
+.voice-speaking .aura-glow {
+    animation: voice-wave 0.8s ease-in-out infinite;
+    background:radial-gradient(ellipse, rgba(250,188,177,0.15) 0%, transparent 70%);
+}
+@keyframes voice-pulse {
+    0%,100% { opacity:1; transform:translateX(-50%) scale(0.95); }
+    50% { opacity:0.5; transform:translateX(-50%) scale(1.05); }
+}
+@keyframes voice-wake {
+    0%,100% { opacity:0.7; transform:translateX(-50%) scale(1); }
+    50% { opacity:1; transform:translateX(-50%) scale(1.12); }
+}
+@keyframes voice-spin {
+    from { transform:translateX(-50%) rotate(0deg); opacity:0.5; }
+    50% { opacity:1; }
+    to { transform:translateX(-50%) rotate(360deg); opacity:0.5; }
+}
+@keyframes voice-wave {
+    0%,100% { opacity:0.5; transform:translateX(-50%) scale(0.9); }
+    25% { opacity:0.8; transform:translateX(-50%) scale(1.02); }
+    50% { opacity:0.6; transform:translateX(-50%) scale(1.05); }
+    75% { opacity:0.8; transform:translateX(-50%) scale(1.02); }
+}
+
+/* 语音模式切换按钮 */
+#voice-mode-toggle {
+    position:absolute; top:6px; right:12px; z-index:30;
+    width:28px; height:28px; border-radius:50%;
+    border:2px solid #ddd; background:#f5f5f5;
+    cursor:pointer; font-size:12px;
+    display:flex; align-items:center; justify-content:center;
+    transition:all 0.25s; -webkit-app-region:no-drag;
+    line-height:1; padding:0;
+}
+#voice-mode-toggle:hover { background:#e8e8e8; }
+#voice-mode-toggle.active {
+    background:#4CAF50; border-color:#388E3C; color:#fff;
+}
+#voice-mode-toggle.active.listening {
+    animation: voice-btn-pulse 1.5s ease-in-out infinite;
+}
+@keyframes voice-btn-pulse {
+    0%,100% { box-shadow:0 0 0 0 rgba(76,175,80,0.5); }
+    50% { box-shadow:0 0 0 8px rgba(76,175,80,0); }
+}
+
+/* 角色说话微幅摆动 */
+.character-scene.speaking {
+    animation: pet-speak 0.5s ease-in-out infinite !important;
+}
+@keyframes pet-speak {
+    0%,100% { transform:translateY(0); }
+    25% { transform:translateY(-3px); }
+    75% { transform:translateY(2px); }
+}
+
+/* ═══════════════════════════════════════
+   阎灵姬模式 — 银发红瞳暗红华服
+   ═══════════════════════════════════════ */
+
+/* ── 配色覆写 ── */
+.mode-yanlingji {
+    --hair-color: #E8E4F0;
+    --hair-color2: #C8C0D8;
+    --eye-color: #8B0000;
+    --skin-color: #FFF8F6;
+    --theme-color: #8B1A2B;
+    --accent-color: #B83040;
+    --lip-color: #B83040;
+    --blush-color: rgba(170,50,50,0.10);
+    --collar-color: #3a2028;
+    --brow-color: #110808;
+}
+
+/* ── 银白长发 ── */
+.mode-yanlingji .hair-back {
+    width:135px; height:180px;
+    background:linear-gradient(180deg, #E8E4F0 0%, #D4CCE0 50%, #C0B4D0 100%);
+    border-radius:70px 70px 20px 20px;
+}
+.mode-yanlingji .hair-back-inner {
+    width:116px; height:160px;
+    background:linear-gradient(180deg, #DDD8E8 0%, #CDC4D8 100%);
+    border-radius:60px 60px 14px 14px;
+}
+.mode-yanlingji .hair-front {
+    width:140px; height:64px;
+    background:linear-gradient(180deg, #EDE8F4 0%, #D8D0E4 80%, #C8C0D8 100%);
+    border-radius:72px 72px 4px 4px;
+}
+.mode-yanlingji .hair-side-left {
+    width:26px; height:165px; left:6px;
+    background:linear-gradient(180deg, #E8E4F0 0%, #D0C8DC 70%, #B8ACC8 100%);
+    border-radius:12px 0 0 10px;
+}
+.mode-yanlingji .hair-side-right {
+    width:26px; height:165px; right:6px;
+    background:linear-gradient(180deg, #E8E4F0 0%, #D0C8DC 70%, #B8ACC8 100%);
+    border-radius:0 12px 10px 0;
+}
+.mode-yanlingji .hair-flow-left {
+    display:block; position:absolute; top:42px; left:0; z-index:0;
+    width:30px; height:190px;
+    background:linear-gradient(180deg, #E0D8EC 0%, #C8BCD8 45%, transparent 92%);
+    border-radius:15px 0 0 10px; opacity:0.92;
+}
+.mode-yanlingji .hair-flow-right {
+    display:block; position:absolute; top:42px; right:0; z-index:0;
+    width:30px; height:190px;
+    background:linear-gradient(180deg, #E0D8EC 0%, #C8BCD8 45%, transparent 92%);
+    border-radius:0 15px 10px 0; opacity:0.92;
+}
+.mode-yanlingji .hair-bangs { border-top-color:#E8E4F0; }
+.mode-yanlingji .hair-bangs2 { border-top-color:#DCD4E8; }
+.mode-yanlingji .hair-bangs3 { border-top-color:#E8E4F0; }
+.mode-yanlingji .hair-strand-l {
+    background:#C8BCD8; width:2px; height:28px; left:28px;
+}
+.mode-yanlingji .hair-strand-r {
+    background:#C8BCD8; width:2px; height:28px; right:26px;
+}
+
+/* ── 血红瞳 + 狐狸眼 ── */
+.mode-yanlingji .eye {
+    width:30px; height:26px;
+    border:2.5px solid #0a0000;
+    border-radius:40% 46% 42% 44%;
+    box-shadow:inset 0 0 6px rgba(139,0,0,0.08);
+}
+.mode-yanlingji .iris {
+    width:22px; height:28px;
+    background:radial-gradient(circle at 42% 35%, #CC1111 0%, #8B0000 40%, #2A0000 85%, #050000 100%);
+    box-shadow:inset 0 0 8px rgba(200,0,0,0.3);
+}
+.mode-yanlingji .pupil { width:9px; height:13px; background:#000; }
+.mode-yanlingji .eye-highlight {
+    width:6px; height:8px; top:3px; right:3px; opacity:0.95;
+}
+.mode-yanlingji .eye-highlight2 {
+    width:2.5px; height:3px; top:2px; right:1px;
+    background:rgba(255,255,255,0.85);
+}
+.mode-yanlingji .eye-highlight3 {
+    width:2px; height:2px; bottom:2px; left:3px;
+    background:rgba(255,200,200,0.4);
+}
+.mode-yanlingji .upper-lash {
+    height:8px; background:#0a0000; border-radius:16px 16px 0 0;
+}
+
+/* ── 狐狸眼开心 ── */
+.mode-yanlingji .eyes-happy .eye {
+    height:8px; border-radius:0 0 30px 30px;
+    border-top:none; margin-top:9px;
+    border-color:#0a0000;
+}
+
+/* ── 暗红眼影 ── */
+.eye-shadow-left, .eye-shadow-right { display:none; }
+.mode-yanlingji .eye-shadow-left {
+    display:block; position:absolute; top:64px; left:35px; z-index:4;
+    width:32px; height:10px;
+    background:rgba(180,40,50,0.15);
+    border-radius:50%; filter:blur(3px);
+}
+.mode-yanlingji .eye-shadow-right {
+    display:block; position:absolute; top:64px; right:33px; z-index:4;
+    width:32px; height:10px;
+    background:rgba(180,40,50,0.15);
+    border-radius:50%; filter:blur(3px);
+}
+
+/* ── 瓷白肌肤 ── */
+.mode-yanlingji .face {
+    background:linear-gradient(170deg, #FFF8F6 0%, #F8EDEA 100%);
+    box-shadow:inset 0 -4px 8px rgba(0,0,0,0.02), 0 3px 12px rgba(0,0,0,0.03);
+}
+.mode-yanlingji .neck {
+    background:linear-gradient(180deg, #FFF8F6 0%, #F5EAE6 100%);
+}
+.mode-yanlingji .ear-left, .mode-yanlingji .ear-right { background:#F8EDEA; }
+
+/* ── 暗红唇 ── */
+.mode-yanlingji .mouth-neutral {
+    border-color:#B83040; border-width:2.2px;
+    width:15px; height:10px; border-radius:0 0 16px 10px;
+}
+.mode-yanlingji .mouth-happy .mouth {
+    border-color:#C04050;
+    width:21px; height:13px; border-radius:0 0 22px 13px;
+}
+
+/* ── 暗红华服领 ── */
+.mode-yanlingji .collar {
+    width:76px; height:30px;
+    background:linear-gradient(180deg, #4a2a34 0%, #3a2028 60%, #2a1820 100%);
+    border-radius:14px 14px 20px 20px;
+}
+.mode-yanlingji .collar-inner {
+    width:40px; height:8px; top:163px;
+    background:#5a3844;
+    border-radius:4px 4px 0 0;
+}
+.mode-yanlingji .collar-bow { display:none; }
+
+/* ── 暗红宝石领饰 ── */
+.collar-gem { display:none; }
+.mode-yanlingji .collar-gem {
+    display:block; position:absolute; top:153px; left:50%; transform:translateX(-50%);
+    width:10px; height:8px; z-index:2;
+    background:linear-gradient(135deg, #FF2050 0%, #8B0000 50%, #4A0000 100%);
+    border-radius:50% 50% 40% 40%;
+    box-shadow:0 0 8px rgba(200,20,40,0.5), 0 0 3px rgba(200,20,40,0.3);
+    animation:gem-shine 2.5s ease-in-out infinite;
+}
+@keyframes gem-shine {
+    0%,100% { box-shadow:0 0 8px rgba(200,20,40,0.5), 0 0 3px rgba(200,20,40,0.3); }
+    50% { box-shadow:0 0 14px rgba(255,40,60,0.7), 0 0 6px rgba(255,20,40,0.5); }
+}
+
+/* ── 暗红宝石耳饰 ── */
+.earring-left, .earring-right { display:none; }
+.mode-yanlingji .earring-left {
+    display:block; position:absolute; top:100px; left:8px; z-index:8;
+    width:3px; height:18px;
+    background:linear-gradient(180deg, #C0A080 0%, #C0A080 60%, #8B0000 60%, #4A0000 100%);
+    border-radius:2px;
+}
+.mode-yanlingji .earring-left::after {
+    content:''; position:absolute; bottom:-6px; left:-3px;
+    width:9px; height:8px;
+    background:radial-gradient(circle, #FF3060, #8B0000);
+    border-radius:50% 50% 40% 40%;
+}
+.mode-yanlingji .earring-right {
+    display:block; position:absolute; top:100px; right:8px; z-index:8;
+    width:3px; height:18px;
+    background:linear-gradient(180deg, #C0A080 0%, #C0A080 60%, #8B0000 60%, #4A0000 100%);
+    border-radius:2px;
+}
+.mode-yanlingji .earring-right::after {
+    content:''; position:absolute; bottom:-6px; left:-3px;
+    width:9px; height:8px;
+    background:radial-gradient(circle, #FF3060, #8B0000);
+    border-radius:50% 50% 40% 40%;
+}
+
+/* ── 暗红宝石额饰 ── */
+.mode-yanlingji .ornament-crown {
+    border-bottom-color:transparent;
+    width:12px; height:8px;
+    background:linear-gradient(135deg, #FF2050 0%, #8B0000 50%, #4A0000 100%);
+    border-radius:50% 50% 30% 30%;
+    border-left:none; border-right:none; border-bottom:none;
+    box-shadow:0 0 6px rgba(200,20,40,0.5);
+}
+
+/* ── 泪痣 ── */
+.mode-yanlingji .beauty-mark {
+    top:82px; left:28px; width:3px; height:3px;
+    background:#2a0a0a; box-shadow:0 0 2px rgba(0,0,0,0.3);
+}
+
+/* ── 腮红 ── */
+.mode-yanlingji .blush { width:14px; height:7px; }
+.mode-yanlingji .blush.left { left:24px; }
+.mode-yanlingji .blush.right { right:24px; }
+.mode-yanlingji .blush-strong .blush {
+    background:rgba(180,50,50,0.22); width:16px; height:9px;
+}
+
+/* ── 光环：暗红替代绿色 ── */
+.mode-yanlingji.voice-listening .aura-glow {
+    animation:yan-pulse 2.2s ease-in-out infinite;
+    background:radial-gradient(ellipse, rgba(139,26,43,0.12) 0%, transparent 70%);
+}
+.mode-yanlingji.voice-wake .aura-glow {
+    animation:yan-wake 0.6s ease-in-out infinite;
+    background:radial-gradient(ellipse, rgba(200,40,60,0.25) 0%, transparent 70%);
+}
+.mode-yanlingji.voice-processing .aura-glow {
+    animation:yan-spin 1.5s linear infinite;
+    background:radial-gradient(ellipse, rgba(139,26,43,0.18) 0%, transparent 70%);
+}
+.mode-yanlingji.voice-speaking .aura-glow {
+    animation:yan-wave 0.8s ease-in-out infinite;
+    background:radial-gradient(ellipse, rgba(160,30,50,0.12) 0%, transparent 70%);
+}
+@keyframes yan-pulse {
+    0%,100% { opacity:0.8; transform:translateX(-50%) scale(0.95); }
+    50% { opacity:0.35; transform:translateX(-50%) scale(1.06); }
+}
+@keyframes yan-wake {
+    0%,100% { opacity:0.6; transform:translateX(-50%) scale(1); }
+    50% { opacity:1; transform:translateX(-50%) scale(1.14); }
+}
+@keyframes yan-spin {
+    from { transform:translateX(-50%) rotate(0deg); opacity:0.4; }
+    50% { opacity:1; }
+    to { transform:translateX(-50%) rotate(360deg); opacity:0.4; }
+}
+@keyframes yan-wave {
+    0%,100% { opacity:0.4; transform:translateX(-50%) scale(0.9); }
+    25% { opacity:0.75; transform:translateX(-50%) scale(1.03); }
+    50% { opacity:0.55; transform:translateX(-50%) scale(1.06); }
+    75% { opacity:0.75; transform:translateX(-50%) scale(1.03); }
+}
+
+/* ── 说话摆动 ── */
+.mode-yanlingji.speaking {
+    animation:yan-speak 0.5s ease-in-out infinite !important;
+}
+@keyframes yan-speak {
+    0%,100% { transform:translateX(0); }
+    25% { transform:translateX(-2px); }
+    75% { transform:translateX(2px); }
+}
+
+/* ── 慢眨眼 ── */
+.mode-yanlingji .eye-wrapper {
+    animation:yan-blink 5.5s infinite;
+}
+@keyframes yan-blink {
+    0%,90%,95%,100% { transform:scaleY(1); }
+    92.5% { transform:scaleY(0.04); }
+}
+</style>
+</head>
+<body>
+
+<div id="pet-container">
+    <!-- 角色场景 -->
+    <div id="character-scene" class="character-scene">
+        <canvas id="character-canvas" width="520" height="720"></canvas>
+    </div>
+
+    <!-- 对话气泡 -->
+    <div id="chat-bubble">
+        <button class="bubble-close" onclick="ChatBubble.hide()">✕</button>
+        <div id="chat-reply-text"></div>
+        <div class="bubble-input-row">
+            <input id="bubble-input" type="text" placeholder="跟小满聊聊..." />
+            <button class="bubble-btn bubble-mic" id="bubble-cam-btn" title="截屏分析" style="background:#f0f0f0;color:#666;font-size:12px;">📷</button>
+            <button class="bubble-btn bubble-mic" id="bubble-mic-btn" title="语音输入">🎤</button>
+            <button class="bubble-btn bubble-send" id="bubble-send-btn" title="发送">➤</button>
+        </div>
+    </div>
+
+    <!-- 状态标签 -->
+    <div id="emotion-label" class="avatar-emotion">我在听...</div>
+    <div id="risk-badge" class="risk-badge">安全提醒</div>
+    <div id="stt-hint"></div>
+
+    <!-- 音乐播放器 -->
+    <div id="music-bar">
+        <button class="music-btn pause" id="music-pause-btn" title="暂停/播放">⏯</button>
+        <div class="music-info">
+            <div class="music-title" id="music-title">未在播放</div>
+            <div class="music-status" id="music-status">准备中...</div>
+        </div>
+        <button class="music-btn stop" id="music-stop-btn" title="停止">✕</button>
+        <div class="music-progress" id="music-progress" style="width:0%"></div>
+    </div>
+
+    <!-- 语音模式切换按钮 -->
+    <button id="voice-mode-toggle" title="连续语音对话">&#127908;</button>
+
+    <!-- 模式切换 -->
+    <div id="mode-mini">
+        <div class="mode-dot active" data-mode="温柔女友" style="background:#D4CDE4;" title="温柔女友"></div>
+        <div class="mode-dot" data-mode="御姐女友" style="background:#C0B8D4;" title="御姐女友"></div>
+        <div class="mode-dot" data-mode="萝莉甜心" style="background:#F8C8D8;" title="萝莉甜心"></div>
+    </div>
+</div>
+
+<!-- 隐藏音频 -->
+<audio id="tts-audio" autoplay></audio>
+
+<script>
+// ═══════════════════════════════════════
+// 小满桌宠 - JS 引擎
+// ═══════════════════════════════════════
+
+// ---- pywebview API 检测 (动态检测，避免竞态条件) ----
+function hasPywebview(){
+    return typeof window.pywebview !== 'undefined' && window.pywebview.api;
+}
+
+// ---- Character (桥接到 VrmCharacter) ----
+const Character = {
+    mode:'温柔女友', express:'neutral',
+    init(){
+        // VrmCharacter init 是异步的, Character.init 由外部同步调用
+        this._updateModeUI(this.mode);
+    },
+    _updateModeUI(mode){
+        document.querySelectorAll('.mode-dot').forEach(dot=>{
+            dot.classList.toggle('active', dot.dataset.mode === mode);
+        });
+        const label = document.getElementById('emotion-label');
+        if(label) label.textContent = mode;
+    },
+    updateMode(mode){
+        this.mode = mode;
+        this._updateModeUI(mode);
+    },
+    updateExpression(emotion){
+        const map = {
+            '悲伤难过':'sad','焦虑担忧':'concern','愤怒委屈':'angry','孤独寂寞':'sad',
+            '自我怀疑':'concern','疲惫倦怠':'sad','恐惧害怕':'concern',
+            '平静中性':'neutral','开心积极':'happy',
+        };
+        const expr = map[emotion] || 'neutral';
+        this.express = expr;
+        if(window._vrmReady) VrmCharacter.setExpression(expr);
+    },
+};
+</script>
+
+<script>
+// Error reporter helper
+window._log = function(msg){
+    console.log(msg);
+    if(window.pywebview && window.pywebview.api){
+        try { window.pywebview.api.log_error('[JS] ' + msg); } catch(e){}
+    }
+};
+setTimeout(function(){ window._log('Script blocks loaded, pywebview: ' + (typeof window.pywebview)); }, 1000);
+setTimeout(function(){ window._log('vrmStatus: ' + window._vrmStatus); }, 3000);
+window._vrmStatus = 'init';
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+window._log('THREE imported');
+import { VRMLoaderPlugin } from '@pixiv/three-vrm';
+window._log('three-vrm imported');
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+window._log('GLTFLoader imported');
+
+const VrmCharacter = {
+    _scene: null, _camera: null, _renderer: null, _canvas: null,
+    _vrm: null, _body: null,
+    _clock: null, _blinkTimer: 0, _blinkNext: 4,
+    _speaking: false, _expression: 'neutral',
+    _targetRotY: 0, _targetRotX: 0, _loaded: false,
+
+    async init(vrmPath){
+        this._canvas = document.getElementById('character-canvas');
+        if(!this._canvas) return console.error('[VRM] canvas not found');
+
+        // Scene
+        this._scene = new THREE.Scene();
+        this._camera = new THREE.PerspectiveCamera(30, 260/360, 0.1, 100);
+        this._camera.position.set(0, 1.8, 13.0);
+        this._camera.lookAt(0, 1.2, 0);
+
+        // Renderer
+        this._renderer = new THREE.WebGLRenderer({canvas:this._canvas, alpha:true, premultipliedAlpha:true, antialias:true});
+        this._renderer.setSize(520, 720, false);
+        this._renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        this._renderer.setClearColor(0x000000, 0);
+        this._renderer.outputColorSpace = THREE.SRGBColorSpace;
+        this._renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        this._renderer.toneMappingExposure = 1.2;
+
+        // Lights
+        this._scene.add(new THREE.AmbientLight(0xfff5f5, 1.8));
+        const key = new THREE.DirectionalLight(0xffffff, 5.0);
+        key.position.set(2, 3, 5);
+        this._scene.add(key);
+        const fill = new THREE.DirectionalLight(0xffe0e0, 2.5);
+        fill.position.set(-2, 1, 3);
+        this._scene.add(fill);
+        const rim = new THREE.DirectionalLight(0xe0e0ff, 3.0);
+        rim.position.set(0, -1, -3);
+        this._scene.add(rim);
+        const top = new THREE.DirectionalLight(0xffffff, 2.0);
+        top.position.set(0, 6, 0);
+        this._scene.add(top);
+
+        // Load VRM via local HTTP server (bypasses pywebview bridge string limits)
+        try {
+            console.log('[VRM] 加载模型中, URL:', vrmPath);
+            const loader = new GLTFLoader();
+            loader.register(parser => new VRMLoaderPlugin(parser));
+            window._log('VRM plugin registered, starting loadAsync...');
+            const gltf = await loader.loadAsync(vrmPath);
+            window._log('GLTF loaded, checking userData...');
+            this._vrm = gltf.userData.vrm;
+            if(!this._vrm) return console.error('[VRM] 模型加载失败: userData.vrm 为空');
+
+            this._body = this._vrm.scene;
+            this._body.scale.set(2.25, 2.25, 2.25);
+            this._body.position.set(0, -1.5, 0);
+            this._body.rotation.y = 0;
+            this._scene.add(this._body);
+
+            if(this._vrm.springBoneManager){
+                this._vrm.springBoneManager.reset();
+            }
+
+            // Arms down: rotate upper arms from A-pose to resting at sides
+            const leftArm = this._vrm.humanoid.getNormalizedBoneNode('leftUpperArm');
+            const rightArm = this._vrm.humanoid.getNormalizedBoneNode('rightUpperArm');
+            if(leftArm) leftArm.rotation.x = -0.6;
+            if(rightArm) rightArm.rotation.x = 0.6;
+
+            window._log('VRM model loaded OK');
+            this._loaded = true;
+            window._vrmReady = true;
+            window._vrmStatus = 'ready';
+            if(Character.express && Character.express !== 'neutral'){
+                this.setExpression(Character.express);
+            }
+        } catch(e){
+            window._log('VRM load FAILED: ' + (e.message || e));
+            window._log('VRM error stack: ' + (e.stack || 'no stack'));
+            window._vrmStatus = 'error: ' + (e.message || 'unknown');
+            console.error(e);
+        }
+
+        this._clock = new THREE.Clock();
+        this._animate();
+    },
+
+    _animate(){
+        requestAnimationFrame(() => this._animate());
+        if(!this._loaded || !this._body) return;
+
+        const dt = Math.min(this._clock.getDelta(), 0.1);
+        const t = this._clock.elapsedTime;
+
+        // Idle: float
+        this._body.position.y = -1.5 + Math.sin(t * 2.1) * 0.04;
+
+        // Idle: gentle sway
+        this._body.rotation.z = Math.sin(t * 1.3) * 0.015;
+        this._body.rotation.y += (this._targetRotY - this._body.rotation.y) * 0.05;
+        this._body.rotation.x += (this._targetRotX - this._body.rotation.x) * 0.05;
+
+        // Spring bones
+        if(this._vrm && this._vrm.springBoneManager){
+            this._vrm.springBoneManager.update(dt);
+        }
+
+        // VRM LookAt
+        if(this._vrm && this._vrm.lookAt){
+            this._vrm.lookAt.target = new THREE.Vector3(
+                this._targetRotY * 2,
+                1.5 + this._targetRotX * 1.5,
+                2.0
+            );
+        }
+
+        // Blink via blend shape
+        this._blinkTimer += dt;
+        this._blinkNext -= dt;
+        if(this._blinkNext <= 0){
+            this._blinkTimer = 0;
+            this._blinkNext = 3 + Math.random() * 5;
+        }
+        if(this._vrm && this._vrm.expressionManager){
+            const blinkV = this._blinkTimer < 0.1 ? this._blinkTimer/0.1 : (this._blinkTimer < 0.15 ? 1 - (this._blinkTimer-0.1)/0.05 : 0);
+            this._vrm.expressionManager.setValue('blink', blinkV);
+        }
+
+        // Speaking mouth via blend shapes
+        if(this._vrm && this._vrm.expressionManager){
+            if(this._speaking){
+                const m = Math.abs(Math.sin(t * 16 + Math.sin(t*6)*2));
+                this._vrm.expressionManager.setValue('a', m * 0.6);
+                this._vrm.expressionManager.setValue('i', (1-m) * 0.3);
+            } else {
+                this._vrm.expressionManager.setValue('a', 0);
+                this._vrm.expressionManager.setValue('i', 0);
+            }
+        }
+
+        this._renderer.render(this._scene, this._camera);
+    },
+
+    setExpression(emotion){
+        if(!this._vrm || !this._vrm.expressionManager) return;
+        this._expression = emotion;
+        const em = this._vrm.expressionManager;
+
+        ['happy','angry','sad','relaxed','surprised'].forEach(k => em.setValue(k, 0));
+
+        switch(emotion){
+            case 'happy': em.setValue('happy', 0.7); break;
+            case 'sad': em.setValue('sad', 0.6); break;
+            case 'concern': em.setValue('surprised', 0.35); em.setValue('sad', 0.2); break;
+            case 'angry': em.setValue('angry', 0.7); break;
+        }
+    },
+
+    onWake(){
+        if(!this._body) return;
+        this._body.position.y += 0.08;
+        setTimeout(() => { if(this._body) this._body.position.y -= 0.08; }, 200);
+    },
+
+    setSpeaking(on){ this._speaking = on; },
+
+    lookAt(mx, my){
+        this._targetRotY = mx * 0.35;
+        this._targetRotX = -my * 0.2;
+    },
+
+    onClick(){
+        if(!this._body) return;
+        this._body.position.y += 0.1;
+        setTimeout(() => { if(this._body) this._body.position.y -= 0.1; }, 150);
+    },
+};
+
+// 启动加载 (HTTP 服务器提供 VRM 文件，不依赖 pywebview 桥)
+window._vrmStatus = 'waiting';
+function _startVrm(){
+    var vrmUrl = (window.VRM_SERVER || 'http://127.0.0.1:9876') + '/xiaoman.vrm';
+    window._log('Starting VRM init, url: ' + vrmUrl);
+    window._vrmStatus = 'loading';
+    VrmCharacter.init(vrmUrl);
+}
+// 稍等 HTTP 服务器就绪后启动
+setTimeout(_startVrm, 800);
+
+window.VrmCharacter = VrmCharacter;
+</script>
+
+<script>
+// ---- AudioPlayer (重构: 支持 onEnded 回调 + stop) ----
+const AudioPlayer = {
+    _onEndedCb: null,
+
+    play(dataUri){
+        if(!dataUri) return;
+        this.stop();
+        const audio = document.getElementById('tts-audio');
+        const cb = this._onEndedCb;
+        if(cb){
+            audio.addEventListener('ended', function h(){
+                audio.removeEventListener('ended', h);
+                cb();
+            }, {once: true});
+        }
+        audio.src = dataUri;
+        audio.play().catch(e => { console.log('[Audio] 播放失败:', e); if(cb) cb(); });
+    },
+
+    stop(){
+        const audio = document.getElementById('tts-audio');
+        audio.pause();
+        audio.src = '';
+    },
+
+    isPlaying(){
+        const audio = document.getElementById('tts-audio');
+        return audio && !audio.paused && audio.src && audio.src.length > 0;
+    },
+
+    onEnded(callback){
+        if(typeof callback === 'function') this._onEndedCb = callback;
+        else this._onEndedCb = null;
+    },
+};
+
+// ---- StreamHandler (接收 Python 流式推送: token/audio_chunk/done/error) ----
+window._streamHandler = {
+    _audioChunks: [],
+    _active: false,
+
+    onToken(text){
+        if(!this._active) return;
+        ChatBubble.appendText(text);
+    },
+
+    onAudioChunk(b64){
+        if(!this._active) return;
+        this._audioChunks.push(b64);
+    },
+
+    onDone(payload){
+        if(!this._active) return;
+        this._active = false;
+        const p = (typeof payload === 'string') ? JSON.parse(payload) : payload;
+        const reply = p.reply || '';
+        const emotion = p.emotion || '平静中性';
+        const emoji = p.emoji || '\u{1F338}';
+
+        Character.updateExpression(emotion);
+        ChatBubble.finishStream(emoji, reply);
+
+        // 组装音频
+        if(this._audioChunks.length > 0){
+            const fullB64 = this._audioChunks.join('');
+            const audioUri = 'data:audio/mp3;base64,' + fullB64;
+            if(ContinuousVoice.enabled){
+                ContinuousVoice.state = 'speaking';
+                ContinuousVoice.updateUI();
+                VrmCharacter.setSpeaking(true);
+                AudioPlayer.onEnded(() => ContinuousVoice.onResponseComplete());
+            }
+            AudioPlayer.play(audioUri);
+        } else if(ContinuousVoice.enabled){
+            ContinuousVoice.onResponseComplete();
+        }
+
+        // 音乐
+        if(p.music_url){
+            MusicPlayer.play(p.music_url, p.music_title || '');
+        }
+
+        if(p.has_risk){
+            document.getElementById('risk-badge').classList.add('show');
+            setTimeout(() => document.getElementById('risk-badge').classList.remove('show'), 5000);
+        }
+
+        this._audioChunks = [];
+
+        // 暂停浮动动画 2 秒
+        const scene = document.getElementById('character-scene');
+        scene.classList.add('paused');
+        setTimeout(() => scene.classList.remove('paused'), 2000);
+    },
+
+    onError(msg){
+        this._active = false;
+        this._audioChunks = [];
+        ChatBubble.finishStream('\u{1F338}', '出错啦: ' + (msg || '未知错误'));
+        if(ContinuousVoice.enabled){
+            ContinuousVoice.onResponseComplete();
+        }
+    },
+};
+
+// ---- ContinuousVoice (连续语音对话, Python 端唤醒词检测 + 双模型) ----
+const ContinuousVoice = {
+    enabled: true,        // 默认开启免按钮唤醒
+    state: 'idle',
+    wakeCooldown: 0,
+    commandTimer: null,
+    pendingMode: null,
+
+    init(){
+        console.log('[Voice] 免按钮连续语音就绪 (Python 双模型: tiny唤醒 + small识别)');
+        // 自动启动：无需点击按钮
+        this.enabled = true;
+        this.state = 'wake_listening';
+        // Python 端已自启动，前端同步状态
+        if(hasPywebview()){
+            try { window.pywebview.api.start_voice_listen(); } catch(e){}
+        }
+        this.updateUI();
+        return true;
+    },
+
+    // ── Python 通信 ──
+    _callPython(method){
+        if(hasPywebview()){
+            try { window.pywebview.api[method](); } catch(e) {
+                console.log('[Voice] Python调用失败:', method, e);
+            }
+        } else {
+            console.log('[Voice] 无pywebview, 跳过:', method);
+        }
+    },
+
+    // ── 语音开关（改为静音/取消静音） ──
+    toggleMute(){
+        if(this.enabled){
+            this.stopContinuous();
+        } else {
+            this.startContinuous();
+        }
+    },
+
+    startContinuous(){
+        this.enabled = true;
+        this.state = 'wake_listening';
+        this._callPython('start_voice_listen');
+        this.updateUI();
+    },
+
+    stopContinuous(){
+        this.enabled = false;
+        this.state = 'idle';
+        this.pendingMode = null;
+        this._callPython('stop_voice_listen');
+        this.clearTimers();
+        this.updateUI();
+    },
+
+    // ── 单次语音（麦克风按钮） ──
+    startOneShot(){
+        this.pendingMode = 'oneshot';
+        this._callPython('set_command_mode');
+        const hint = document.getElementById('stt-hint');
+        if(hint){ hint.textContent = '正在听...'; hint.style.color = '#ff6b6b'; }
+        const mic = document.getElementById('bubble-mic-btn');
+        if(mic) mic.classList.add('listening');
+    },
+
+    // ★ Python 推送：唤醒词检测到
+    onWakeWord(text){
+        if(!this.enabled) return;
+        console.log('[Voice] ★ 唤醒词:', text);
+        const now = Date.now();
+        if((now - this.wakeCooldown) < 3000) return; // 3 秒冷却
+        this.wakeCooldown = now;
+
+        // 打断词检测
+        if(/停|停下|别说了|安静|闭嘴|不要说了/.test(text)){
+            this.interrupt();
+            return;
+        }
+
+        // 唤醒！通知 Python 进入指令模式
+        this._callPython('set_command_mode');
+        this.state = 'wake_detected';
+        this.updateUI();
+        VrmCharacter.onWake();
+
+        // 检查唤醒词后面是否紧跟指令
+        const idx = text.search(/小[满曼蛮慢]/);
+        if(idx >= 0){
+            const afterWake = text.substring(idx + 2).trim().replace(/^[，。！？\s,\.!\?]+/, '');
+            if(afterWake.length >= 1 && !/^(停|停下|别说了|安静|闭嘴)$/.test(afterWake)){
+                // 唤醒词后直接跟了指令 → 直接处理
+                this.clearTimers();
+                this.processCommand(afterWake);
+                return;
+            }
+        }
+
+        // 只喊了"小满"，等 4 秒收指令
+        this.clearTimers();
+        this.commandTimer = setTimeout(() => {
+            if(this.state === 'wake_detected'){
+                this.state = 'wake_listening';
+                this._callPython('resume_voice_listen');
+                this.updateUI();
+            }
+        }, 4000);
+    },
+
+    // ★ Python 推送：监听状态
+    onWakeStatus(status){
+        if(status === 'listening'){
+            if(!this.enabled) return;
+            this.state = 'wake_listening';
+            this.updateUI();
+        }
+    },
+
+    // ★ Python 推送：流式中间识别结果
+    onInterim(text){
+        if(!this.enabled) return;
+        const hint = document.getElementById('stt-hint');
+        if(hint && text){
+            hint.textContent = text + '...';
+            hint.style.color = '#ff9800';
+        }
+    },
+
+    // ★ Python 推送：指令识别结果
+    onTranscript(text, isFinal){
+        if(!text || !text.trim()) return;
+        text = text.trim();
+
+        // 单次模式
+        if(this.pendingMode === 'oneshot'){
+            this._callPython('pause_voice_listen');
+            this.pendingMode = null;
+            document.getElementById('bubble-input').value = text;
+            PetCore.sendMessage(text);
+            const mic = document.getElementById('bubble-mic-btn');
+            if(mic) mic.classList.remove('listening');
+            const hint = document.getElementById('stt-hint');
+            if(hint) hint.textContent = '';
+            return;
+        }
+
+        if(!this.enabled) return;
+        if(this.state === 'processing' || this.state === 'speaking') return;
+
+        console.log('[Voice] 收到指令:', text);
+        const hint = document.getElementById('stt-hint');
+        if(hint){ hint.textContent = text; hint.style.color = '#4CAF50'; }
+
+        // 打断词
+        if(/^(停|停下|别说了|安静|闭嘴|不要说了|别吵)$/.test(text)){
+            this.interrupt();
+            return;
+        }
+
+        // 唤醒中状态收到的文本 = 指令
+        if(this.state === 'wake_detected'){
+            this.clearTimers();
+            this.processCommand(text);
+        }
+    },
+
+    // Python 端错误通知
+    onError(msg){
+        console.log('[Voice] Python 端错误:', msg);
+        ChatBubble.show('语音出错: ' + msg);
+    },
+
+    processCommand(text){
+        this.state = 'processing';
+        this._callPython('pause_voice_listen');
+        this.clearTimers();
+        this.updateUI();
+        VrmCharacter.setSpeaking(false);
+        const hintEl = document.getElementById('stt-hint');
+        if(hintEl) hintEl.textContent = '';
+        PetCore.sendMessage(text);
+    },
+
+    // 后端回复播放完毕 → 回到唤醒检测
+    onResponseComplete(){
+        if(!this.enabled) return;
+        if(this.state === 'wake_listening') return;
+        this.state = 'wake_listening';
+        this._callPython('resume_voice_listen');
+        this.updateUI();
+        VrmCharacter.setSpeaking(false);
+    },
+
+    // 中断
+    interrupt(){
+        AudioPlayer.stop();
+        if(MusicPlayer._audio && !MusicPlayer._audio.paused) MusicPlayer.stop();
+        this.state = 'wake_listening';
+        this.clearTimers();
+        this.updateUI();
+        VrmCharacter.setSpeaking(false);
+        if(document.getElementById('stt-hint')) document.getElementById('stt-hint').textContent = '';
+        this._callPython('resume_voice_listen');
+    },
+
+    // ── 工具 ──
+    clearTimers(){
+        if(this.commandTimer){ clearTimeout(this.commandTimer); this.commandTimer = null; }
+    },
+
+    // ── UI 更新 ──
+    updateUI(){
+        const scene = document.getElementById('character-scene');
+        const toggle = document.getElementById('voice-mode-toggle');
+        const label = document.getElementById('emotion-label');
+        const hint = document.getElementById('stt-hint');
+        const micBtn = document.getElementById('bubble-mic-btn');
+
+        scene.classList.remove('voice-active','voice-listening','voice-wake','voice-processing','voice-speaking','speaking');
+        if(micBtn) micBtn.classList.remove('listening');
+
+        if(!this.enabled){
+            if(toggle) toggle.classList.remove('active','listening');
+            if(hint) hint.textContent = '';
+            if(label) label.textContent = Character.mode || '温柔女友';
+            return;
+        }
+
+        if(toggle) toggle.classList.add('active');
+        scene.classList.add('voice-active');
+
+        switch(this.state){
+            case 'wake_listening':
+                scene.classList.add('voice-listening');
+                if(toggle) toggle.classList.add('listening');
+                if(label) label.textContent = '喊"小满"唤醒我';
+                if(hint){ hint.textContent = '免按钮 · 直接喊小满~'; hint.style.color = '#aaa'; }
+                break;
+            case 'wake_detected':
+                scene.classList.add('voice-wake');
+                if(toggle) toggle.classList.add('listening');
+                if(label) label.textContent = '嗯？我在听~';
+                if(hint){ hint.textContent = '请说话...'; hint.style.color = '#4CAF50'; }
+                break;
+            case 'processing':
+                scene.classList.add('voice-processing');
+                if(toggle) toggle.classList.remove('listening');
+                if(label) label.textContent = '思考中...';
+                if(hint) hint.textContent = '';
+                break;
+            case 'speaking':
+                scene.classList.add('voice-speaking','speaking');
+                if(toggle) toggle.classList.remove('listening');
+                if(label) label.textContent = '小满说话中...';
+                if(hint){ hint.textContent = '点击角色打断'; hint.style.color = '#999'; }
+                break;
+        }
+    },
+};
+
+// ---- MusicPlayer ----
+const MusicPlayer = {
+    _audio: null,
+    _title: '',
+    _progressTimer: null,
+
+    init(){
+        this._audio = new Audio();
+        this._audio.addEventListener('ended', () => this.onEnded());
+        this._audio.addEventListener('error', () => this.onError());
+        this._audio.addEventListener('play', () => this.updatePlayBtn(true));
+        this._audio.addEventListener('pause', () => this.updatePlayBtn(false));
+    },
+
+    play(url, title){
+        if(!url) return;
+        this._title = title || '正在播放';
+        this._audio.src = url;
+        this._audio.play().catch(e => console.log('[Music] 播放失败:', e));
+        document.getElementById('music-title').textContent = this._title;
+        document.getElementById('music-status').textContent = '正在播放...';
+        document.getElementById('music-progress').style.width = '0%';
+        document.getElementById('music-bar').classList.add('show');
+        this.startProgress();
+    },
+
+    togglePause(){
+        if(this._audio.paused){
+            this._audio.play();
+        } else {
+            this._audio.pause();
+        }
+    },
+
+    stop(){
+        this._audio.pause();
+        this._audio.src = '';
+        this._title = '';
+        document.getElementById('music-bar').classList.remove('show');
+        if(this._progressTimer) clearInterval(this._progressTimer);
+    },
+
+    updatePlayBtn(playing){
+        const btn = document.getElementById('music-pause-btn');
+        btn.textContent = playing ? '⏸' : '▶';
+    },
+
+    startProgress(){
+        if(this._progressTimer) clearInterval(this._progressTimer);
+        this._progressTimer = setInterval(() => {
+            if(this._audio.duration && !isNaN(this._audio.duration)){
+                const pct = (this._audio.currentTime / this._audio.duration) * 100;
+                document.getElementById('music-progress').style.width = Math.min(pct, 100) + '%';
+            }
+            if(!this._audio.paused){
+                document.getElementById('music-status').textContent = '正在播放...';
+            } else {
+                document.getElementById('music-status').textContent = '已暂停';
+            }
+        }, 500);
+    },
+
+    onEnded(){
+        document.getElementById('music-status').textContent = '播放完毕';
+        document.getElementById('music-progress').style.width = '100%';
+        setTimeout(() => this.stop(), 2000);
+    },
+
+    onError(){
+        document.getElementById('music-status').textContent = '播放失败，试试其他歌曲';
+        document.getElementById('music-title').textContent = this._title || '播放出错';
+    },
+};
+
+function escapeHtml(str){
+    if(!str) return '';
+    return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+
+// ---- ChatBubble ----
+const ChatBubble = {
+    show(replyText){
+        const bubble = document.getElementById('chat-bubble');
+        const el = document.getElementById('chat-reply-text');
+        const safe = escapeHtml(replyText || '');
+        // 检测并渲染图片 URL
+        const imgMatch = (typeof replyText === 'string') ? replyText.match(/https:\/\/image\.pollinations\.ai\/[^\s"']+/) : null;
+        if(imgMatch){
+            el.innerHTML = '<div>' + safe.replace(/\n/g, '<br>') + '</div><br><img src="' + escapeHtml(imgMatch[0]) + '" style="max-width:200px;border-radius:10px;margin-top:6px;" onload="ChatBubble.resetTimer()">';
+        } else {
+            el.innerHTML = safe.replace(/\n/g, '<br>');
+        }
+        bubble.classList.add('show');
+        this.enableInput();
+        this.resetTimer();
+    },
+    hide(){
+        document.getElementById('chat-bubble').classList.remove('show');
+        this.enableInput();
+    },
+    showLoading(){
+        document.getElementById('chat-reply-text').innerHTML = '小满正在思考...';
+        document.getElementById('chat-bubble').classList.add('show');
+        this.disableInput();
+    },
+    showThinking(msg){
+        document.getElementById('chat-reply-text').innerHTML = escapeHtml(msg || '小满正在思考...').replace(/\n/g, '<br>');
+        document.getElementById('chat-bubble').classList.add('show');
+        this.disableInput();
+    },
+    disableInput(){
+        const inp = document.getElementById('bubble-input');
+        const send = document.getElementById('bubble-send-btn');
+        if(inp) inp.disabled = true;
+        if(send) send.disabled = true;
+    },
+    enableInput(){
+        const inp = document.getElementById('bubble-input');
+        const send = document.getElementById('bubble-send-btn');
+        if(inp) inp.disabled = false;
+        if(send) send.disabled = false;
+    },
+    _streamAccum: '',
+    _streamStarted: false,
+
+    startStream(){
+        this._streamAccum = '';
+        this._streamStarted = true;
+        window._streamHandler._active = true;
+        window._streamHandler._audioChunks = [];
+        document.getElementById('chat-reply-text').innerHTML = '';
+        document.getElementById('chat-bubble').classList.add('show');
+        this.disableInput();
+    },
+
+    appendText(text){
+        if(!this._streamStarted) this.startStream();
+        this._streamAccum += text;
+        document.getElementById('chat-reply-text').innerHTML = escapeHtml(this._streamAccum).replace(/\n/g, '<br>');
+        this.resetTimer();
+    },
+
+    finishStream(emoji, replyText){
+        this._streamStarted = false;
+        const raw = replyText || this._streamAccum;
+        const imgMatch = (typeof raw === 'string') ? raw.match(/https:\/\/image\.pollinations\.ai\/[^\s"']+/) : null;
+        const safe = escapeHtml(raw);
+        if(imgMatch){
+            document.getElementById('chat-reply-text').innerHTML = '<div>' + safe.replace(/\n/g, '<br>') + '</div><br><img src="' + escapeHtml(imgMatch[0]) + '" style="max-width:200px;border-radius:10px;margin-top:6px;" onload="ChatBubble.resetTimer()">';
+        } else {
+            document.getElementById('chat-reply-text').innerHTML = (emoji ? emoji + ' ' : '') + (safe || '').replace(/\n/g, '<br>');
+        }
+        this._streamAccum = '';
+        this.enableInput();
+        this.resetTimer();
+    },
+
+    resetTimer(){
+        if(this._timer) clearTimeout(this._timer);
+        this._timer = setTimeout(() => this.hide(), ContinuousVoice.enabled ? 30000 : 20000);
+    },
+};
+
+// ---- PetCore ----
+const PetCore = {
+    async sendMessage(text){
+        if(!text || !text.trim()) return;
+        const input = document.getElementById('bubble-input');
+        input.value = '';
+        document.getElementById('stt-hint').textContent = '';
+
+        // 优先使用流式 API
+        if(hasPywebview() && window.pywebview.api.send_message_stream){
+            if(window._streamHandler._active){
+                // 上一次流式仍在进行，忽略新消息
+                return;
+            }
+            ChatBubble.startStream();
+            try {
+                window.pywebview.api.send_message_stream(text.trim());
+                // 后续由 window._streamHandler 处理
+            } catch(e) {
+                console.error('[PetCore] Stream error:', e);
+                ChatBubble.finishStream('\u{1F338}', '出错啦: ' + (e.message || e));
+            }
+            return;
+        }
+
+        // Fallback: 旧的非流式 API
+        let result;
+        if(hasPywebview()){
+            try {
+                const raw = await window.pywebview.api.send_message(text.trim());
+                result = (typeof raw === 'string') ? JSON.parse(raw) : raw;
+            } catch(e) {
+                console.error('[PetCore] API error:', e);
+                result = {
+                    reply: '出错啦: ' + (e.message || e),
+                    emotion: '平静中性', emoji: '\u{1F338}',
+                    audio: '', has_risk: false
+                };
+            }
+        } else {
+            // 浏览器测试模式 - 不调用后端
+            result = {
+                reply: '（测试模式）你说的是：' + text.trim() + '\n\n在桌宠中，这里会连接 AI 回复，并有语音播放。',
+                emotion: Math.random() > 0.5 ? '开心积极' : '平静中性',
+                emoji: '\u{1F338}',
+                audio: '', has_risk: false
+            };
+        }
+
+        Character.updateExpression(result.emotion);
+        let replyText = result.reply;
+        if(result.tool_calls && result.tool_calls > 0){
+            replyText = '[用了 ' + result.tool_calls + ' 个工具] ' + replyText;
+        }
+        // 错误修复按钮
+        if(result.error){
+            replyText += '\n\n💡 [点我让小满看看这个错误并修复](cmd:repair)';
+        }
+        ChatBubble.show(result.emoji + ' ' + replyText);
+        if(result.music_url){
+            MusicPlayer.play(result.music_url, result.music_title || '');
+        } else if(result.audio){
+            if(ContinuousVoice.enabled){
+                ContinuousVoice.state = 'speaking';
+                ContinuousVoice.updateUI();
+                VrmCharacter.setSpeaking(true);
+                AudioPlayer.onEnded(() => ContinuousVoice.onResponseComplete());
+            }
+            AudioPlayer.play(result.audio);
+        } else if(ContinuousVoice.enabled){
+            ContinuousVoice.onResponseComplete();
+        }
+        if(result.has_risk){
+            document.getElementById('risk-badge').classList.add('show');
+            setTimeout(() => document.getElementById('risk-badge').classList.remove('show'), 5000);
+        }
+
+        // 错误修复链接点击
+        setTimeout(()=>{
+            const repairLink = document.getElementById('chat-reply-text');
+            if(repairLink && repairLink.innerHTML.includes('cmd:repair')){
+                repairLink.onclick = function(e){
+                    if(e.target.tagName === 'A' || e.target.textContent.includes('点我')){
+                        PetCore.repairError();
+                    }
+                };
+                repairLink.style.cursor = 'pointer';
+            }
+        }, 100);
+
+        // 暂停浮动动画 2 秒
+        const scene = document.getElementById('character-scene');
+        scene.classList.add('paused');
+        setTimeout(() => scene.classList.remove('paused'), 2000);
+    },
+
+    async sendScreenshot(){
+        ChatBubble.showThinking('📷 正在截屏并分析...');
+        try {
+            const raw = await window.pywebview.api.send_message('请使用 analyze_image 工具截取屏幕并分析当前画面内容。如果看到报错请解释原因和修复方法，如果看到代码请帮忙分析，如果是普通界面请描述你在做什么。');
+            const result = (typeof raw === 'string') ? JSON.parse(raw) : raw;
+            Character.updateExpression(result.emotion);
+            ChatBubble.show(result.emoji + ' ' + result.reply);
+            if(result.audio) AudioPlayer.play(result.audio);
+        } catch(e) {
+            ChatBubble.show('截图分析出错: ' + (e.message || e));
+        }
+    },
+
+    async repairError(){
+        ChatBubble.showThinking('小满正在检查错误...');
+        try {
+            const errInfo = await window.pywebview.api.get_last_error();
+            if(!errInfo || errInfo.trim() === ''){
+                ChatBubble.show('🌸 最近没有发现错误哦，小满运行正常~');
+                return;
+            }
+            const repairPrompt = '我发现了以下程序错误，请帮我分析原因并修复：\n\n```\n' + errInfo.substring(0, 3000) + '\n```\n\n请按以下步骤处理：\n1. 先 read_file 读取错误中提到的文件\n2. 分析 bug 原因\n3. 告诉我你准备怎么改，让我确认\n4. 等我确认后再 write_file';
+            const raw = await window.pywebview.api.send_message(repairPrompt);
+            const result = (typeof raw === 'string') ? JSON.parse(raw) : raw;
+            ChatBubble.show('🔧 ' + result.reply);
+        } catch(e) {
+            ChatBubble.show('修复过程出错: ' + (e.message || e));
+        }
+    },
+
+    async changeMode(mode){
+        Character.updateMode(mode);
+        if(hasPywebview()){
+            try { await window.pywebview.api.change_mode(mode); } catch(e) {}
+        }
+    },
+};
+
+// ---- IdleAnimator ----
+const IdleAnimator = {
+    _timer: null,
+    start(){
+        this.schedule();
+    },
+    schedule(){
+        if(this._timer) clearTimeout(this._timer);
+        // 随机 8-20 秒后触发微表情变化
+        const delay = 8000 + Math.random() * 12000;
+        this._timer = setTimeout(() => this.tick(), delay);
+    },
+    tick(){
+        if(ChatBubble._timer || ContinuousVoice.enabled) { this.schedule(); return; }
+        // 随机切换到中性或开心
+        const exps = ['平静中性', '平静中性', '平静中性', '开心积极'];
+        const pick = exps[Math.floor(Math.random() * exps.length)];
+        Character.updateExpression(pick);
+        this.schedule();
+    },
+};
+
+// ---- 事件绑定 ----
+document.addEventListener('DOMContentLoaded', ()=>{
+    setTimeout(() => {
+        Character.init();
+        ContinuousVoice.init();
+        MusicPlayer.init();
+        IdleAnimator.start();
+    }, 300);
+
+    // 点击角色 → 语音模式中断 / 打开关闭聊天
+    document.getElementById('character-scene').addEventListener('click', (e)=>{
+        VrmCharacter.onClick();
+        if(ContinuousVoice.enabled && ContinuousVoice.state === 'speaking'){
+            ContinuousVoice.interrupt();
+            return;
+        }
+        const bubble = document.getElementById('chat-bubble');
+        if(bubble.classList.contains('show')){
+            ChatBubble.hide();
+        } else {
+            ChatBubble.show('');
+            document.getElementById('bubble-input').focus();
+        }
+    });
+
+    // 鼠标移动 → 角色视线跟随
+    document.addEventListener('mousemove', (e)=>{
+        const scene = document.getElementById('character-scene');
+        if(!scene) return;
+        const rect = scene.getBoundingClientRect();
+        const cx = rect.left + rect.width/2;
+        const cy = rect.top + rect.height/2;
+        const mx = (e.clientX - cx) / (rect.width/2);
+        const my = (e.clientY - cy) / (rect.height/2);
+        VrmCharacter.lookAt(mx, my);
+    });
+
+    // 发送按钮
+    document.getElementById('bubble-send-btn').addEventListener('click', (e)=>{
+        e.stopPropagation();
+        PetCore.sendMessage(document.getElementById('bubble-input').value);
+    });
+
+    // 回车发送
+    document.getElementById('bubble-input').addEventListener('keydown', (e)=>{
+        if(e.key === 'Enter') PetCore.sendMessage(e.target.value);
+    });
+
+    // 麦克风按钮 → 单次语音（无需唤醒词）
+    document.getElementById('bubble-mic-btn').addEventListener('click', (e)=>{
+        e.stopPropagation();
+        ContinuousVoice.startOneShot();
+    });
+
+    // 语音模式切换按钮 → 静音/取消静音
+    document.getElementById('voice-mode-toggle').addEventListener('click', (e)=>{
+        e.stopPropagation();
+        ContinuousVoice.toggleMute();
+    });
+
+    // 截屏按钮
+    document.getElementById('bubble-cam-btn').addEventListener('click', (e)=>{
+        e.stopPropagation();
+        PetCore.sendScreenshot();
+    });
+
+    // 音乐暂停按钮
+    document.getElementById('music-pause-btn').addEventListener('click', (e)=>{
+        e.stopPropagation();
+        MusicPlayer.togglePause();
+    });
+
+    // 音乐停止按钮
+    document.getElementById('music-stop-btn').addEventListener('click', (e)=>{
+        e.stopPropagation();
+        MusicPlayer.stop();
+    });
+
+    // 模式切换
+    document.querySelectorAll('.mode-dot').forEach(dot=>{
+        dot.addEventListener('click', (e)=>{
+            e.stopPropagation();
+            PetCore.changeMode(dot.dataset.mode);
+        });
+    });
+
+    // 阻止气泡内点击冒泡
+    document.getElementById('chat-bubble').addEventListener('click', (e)=>{
+        e.stopPropagation();
+    });
+});
+
+console.log('[小满桌宠] 前端已就绪', hasPywebview() ? '(pywebview API OK)' : '(浏览器测试模式/API未就绪)');
+</script>
+</body>
+</html>

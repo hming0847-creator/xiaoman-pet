@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1a1a2e">
+<link rel="manifest" href="/mobile/manifest.json">
+<title>小满</title>
+<link rel="stylesheet" href="/mobile/css/mobile.css">
+</head>
+<body>
+
+<div id="app">
+  <!-- 配对提示 (仅首次显示) -->
+  <div id="pairing-banner" class="hidden">
+    <span id="pairing-url"></span>
+    <button id="pairing-dismiss">x</button>
+  </div>
+
+  <!-- 离线横幅 -->
+  <div id="offline-banner" class="hidden">当前离线，请检查网络</div>
+
+  <!-- 顶部状态栏 -->
+  <div id="status-bar">
+    <span id="connection-status" class="status-dot disconnected"></span>
+    <span id="status-text">连接中...</span>
+    <span id="mode-badge">萝莉甜心</span>
+  </div>
+
+  <!-- 角色区域 -->
+  <div id="character-area">
+    <div id="loading-spinner" class="spinner"></div>
+    <canvas id="character-canvas" width="280" height="320"></canvas>
+    <div id="character-speech" class="hidden"></div>
+  </div>
+
+  <!-- 重连提示 -->
+  <div id="reconnect-view" class="center-overlay">
+    <div class="spinner"></div>
+    <p>连接断开，正在重连...</p>
+  </div>
+
+  <!-- 聊天区域 -->
+  <div id="chat-area">
+    <div id="chat-messages"></div>
+  </div>
+
+  <!-- 输入区域 -->
+  <div id="input-area">
+    <button id="voice-btn" title="语音输入">🎤</button>
+    <input type="text" id="text-input" placeholder="说点什么吧..." autocomplete="off" enterkeyhint="send">
+    <button id="send-btn">发送</button>
+  </div>
+</div>
+
+<script src="/mobile/js/stream.js"></script>
+<script src="/mobile/js/character.js"></script>
+<script src="/mobile/js/chat.js"></script>
+<script src="/mobile/js/app.js"></script>
+
+</body>
+</html>

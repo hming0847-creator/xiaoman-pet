@@ -1,0 +1,16 @@
+pywebview>=6.0
+pystray
+Pillow
+edge-tts
+openai
+ddgs
+psutil
+win10toast
+trafilatura
+google-genai
+pyautogui>=0.9.54
+pygetwindow>=0.0.9
+pyperclip>=1.9.0
+jieba>=0.42.1
+SpeechRecognition
+pyaudio
