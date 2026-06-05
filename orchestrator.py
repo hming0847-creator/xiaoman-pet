@@ -7,7 +7,7 @@ from config import load_config, get_api_key, get_model_config
 
 
 _FALLBACK_API_KEYS = {
-    "deepseek": "sk-b33ece48b3a843c59462c77a155b4585",
+    # API Key 不再硬编码，从环境变量 DEEPSEEK_API_KEY 或 %APPDATA%/XiaoManPet/config.json 读取
 }
 
 
